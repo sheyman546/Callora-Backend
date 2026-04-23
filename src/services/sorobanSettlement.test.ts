@@ -3,7 +3,18 @@ import {
   buildSorobanSettlementInvocation,
   createSorobanRpcSettlementClient,
   normalizeSorobanError,
+<<<<<<< Updated upstream
   normalizeSorobanRpcError,
+=======
+  normalizeSorobanErrorMessage,
+  SorobanNetworkError,
+  SorobanSimulationError,
+  SorobanContractError,
+  SorobanTimeoutError,
+  SorobanValidationError,
+  SorobanError,
+  isSorobanError,
+>>>>>>> Stashed changes
 } from './sorobanSettlement.js';
 import {
   SorobanError,
@@ -60,6 +71,96 @@ describe('normalizeSorobanError', () => {
 
   test('falls back when the payload has no message', () => {
     assert.equal(normalizeSorobanError({ foo: 'bar' }, 'fallback message'), 'fallback message');
+  });
+
+  test('normalizes network-related errors', () => {
+    const timeoutError = normalizeSorobanError('Request timeout');
+    assert.ok(timeoutError instanceof SorobanTimeoutError);
+    assert.equal(timeoutError.code, 'SOROBAN_TIMEOUT_ERROR');
+    assert.equal(timeoutError.message, 'Request timeout');
+
+    const connectionError = normalizeSorobanError(new Error('ECONNREFUSED connection refused'));
+    assert.ok(connectionError instanceof SorobanNetworkError);
+    assert.equal(connectionError.code, 'SOROBAN_NETWORK_ERROR');
+  });
+
+  test('normalizes simulation errors', () => {
+    const simError = normalizeSorobanError({
+      result: {
+        error: {
+          message: 'Transaction simulation failed'
+        }
+      }
+    });
+    assert.ok(simError instanceof SorobanSimulationError);
+    assert.equal(simError.code, 'SOROBAN_SIMULATION_ERROR');
+    assert.equal(simError.message, 'Transaction simulation failed');
+  });
+
+  test('normalizes contract errors', () => {
+    const contractError = normalizeSorobanError({
+      result: {
+        error: {
+          message: 'host trap: balance too low'
+        }
+      }
+    });
+    assert.ok(contractError instanceof SorobanContractError);
+    assert.equal(contractError.code, 'SOROBAN_CONTRACT_ERROR');
+    assert.equal(contractError.message, 'host trap: balance too low');
+  });
+
+  test('normalizes validation errors', () => {
+    const validationError = normalizeSorobanError({
+      error: {
+        code: -32602,
+        message: 'Invalid params'
+      }
+    });
+    assert.ok(validationError instanceof SorobanValidationError);
+    assert.equal(validationError.code, 'SOROBAN_VALIDATION_ERROR');
+  });
+
+  test('falls back to generic SorobanError', () => {
+    const genericError = normalizeSorobanError({ foo: 'bar' }, 'fallback message');
+    assert.ok(genericError instanceof SorobanError);
+    assert.equal(genericError.code, 'SOROBAN_UNKNOWN_ERROR');
+    assert.equal(genericError.message, 'fallback message');
+  });
+
+  test('preserves original error in originalError property', () => {
+    const originalError = new Error('Original error');
+    const normalized = normalizeSorobanError(originalError);
+    assert.equal(normalized.originalError, originalError);
+  });
+});
+
+describe('normalizeSorobanErrorMessage', () => {
+  test('returns just the message string for backward compatibility', () => {
+    const message = normalizeSorobanErrorMessage({
+      error: {
+        details: [
+          { message: ' host trap: balance too low ' },
+        ],
+      },
+    });
+
+    assert.equal(message, 'host trap: balance too low');
+  });
+
+  test('falls back when the payload has no message', () => {
+    assert.equal(normalizeSorobanErrorMessage({ foo: 'bar' }, 'fallback message'), 'fallback message');
+  });
+});
+
+describe('isSorobanError', () => {
+  test('identifies SorobanError instances', () => {
+    const error = normalizeSorobanError('test error');
+    assert.ok(isSorobanError(error));
+    assert.ok(!isSorobanError(new Error('regular error')));
+    assert.ok(!isSorobanError('string error'));
+    assert.ok(!isSorobanError(null));
+    assert.ok(!isSorobanError(undefined));
   });
 });
 

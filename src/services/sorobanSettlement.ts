@@ -1,4 +1,5 @@
 import { config } from '../config/index.js';
+<<<<<<< Updated upstream
 
 export type StellarNetwork = 'testnet' | 'mainnet';
 import {
@@ -8,11 +9,36 @@ import {
   SorobanInsufficientFundsError,
   SorobanRateLimitError,
 } from '../errors/index.js';
+=======
+import {
+  SorobanError,
+  SorobanNetworkError,
+  SorobanSimulationError,
+  SorobanContractError,
+  SorobanTimeoutError,
+  SorobanValidationError,
+  isSorobanError,
+} from '../errors/index.js';
+
+// Re-export for convenience and backward compatibility
+export {
+  SorobanError,
+  SorobanNetworkError,
+  SorobanSimulationError,
+  SorobanContractError,
+  SorobanTimeoutError,
+  SorobanValidationError,
+  isSorobanError,
+};
+
+export type StellarNetwork = 'testnet' | 'mainnet';
+>>>>>>> Stashed changes
 
 export interface PayoutResult {
   success: boolean;
   txHash?: string;
   error?: string;
+  errorCode?: string;
 }
 
 export interface SorobanInvocationArg {
@@ -151,13 +177,65 @@ function extractErrorMessage(error: unknown, depth = 0): string | undefined {
 export function normalizeSorobanError(
   error: unknown,
   fallback = 'Unknown Soroban error'
-): string {
-  const message = extractErrorMessage(error);
-  if (!message) {
-    return fallback;
+): SorobanError {
+  const message = extractErrorMessage(error) || fallback;
+  const normalizedMessage = message.replace(/\s+/g, ' ').trim();
+
+  // Classify the error type based on message content and structure
+  if (typeof error === 'string' || (error instanceof Error && error.message)) {
+    const errorStr = (typeof error === 'string' ? error : error.message).toLowerCase();
+    
+    // Network-related errors
+    if (errorStr.includes('timeout') || errorStr.includes('aborted')) {
+      return new SorobanTimeoutError(normalizedMessage, error);
+    }
+    
+    if (errorStr.includes('network') || errorStr.includes('connection') || 
+        errorStr.includes('socket') || errorStr.includes('dns') ||
+        errorStr.includes('econnreset') || errorStr.includes('econnrefused')) {
+      return new SorobanNetworkError(normalizedMessage, error);
+    }
   }
 
-  return message.replace(/\s+/g, ' ').trim();
+  // Check for simulation errors in structured error objects
+  if (typeof error === 'object' && error !== null) {
+    const errorObj = error as Record<string, unknown>;
+    
+    // Simulation errors
+    if ((errorObj.result && typeof errorObj.result === 'object' && 'error' in errorObj.result) || 
+        (errorObj.error && typeof errorObj.error === 'object')) {
+      const simError = (errorObj.result as Record<string, unknown>)?.error || errorObj.error;
+      const simMessage = extractErrorMessage(simError) || normalizedMessage;
+      
+      // Contract-specific errors
+      if (simMessage.toLowerCase().includes('contract') || 
+          simMessage.toLowerCase().includes('host trap') ||
+          simMessage.toLowerCase().includes('invoke') ||
+          simMessage.toLowerCase().includes('execution')) {
+        return new SorobanContractError(simMessage, error);
+      }
+      
+      return new SorobanSimulationError(simMessage, error);
+    }
+    
+    // Validation errors
+    if ((errorObj.error && typeof errorObj.error === 'object' && (errorObj.error as Record<string, unknown>).code === -32602) ||
+        (errorObj.code === -32602)) { // JSON-RPC invalid params
+      return new SorobanValidationError(normalizedMessage, error);
+    }
+  }
+
+  // Default fallback
+  return new SorobanError(normalizedMessage, 'UNKNOWN_ERROR', error);
+}
+
+// Legacy function for backward compatibility
+export function normalizeSorobanErrorMessage(
+  error: unknown,
+  fallback = 'Unknown Soroban error'
+): string {
+  const normalizedError = normalizeSorobanError(error, fallback);
+  return normalizedError.message;
 }
 
 /**
@@ -383,6 +461,7 @@ export class SorobanRpcSettlementClient implements SorobanSettlementClient {
         amountUsdc,
       );
     } catch (error) {
+<<<<<<< Updated upstream
       try {
         normalizeSorobanRpcError(error);
       } catch (normalizedError) {
@@ -392,9 +471,13 @@ export class SorobanRpcSettlementClient implements SorobanSettlementClient {
           error: errorMessage,
         };
       }
+=======
+      const normalizedError = normalizeSorobanError(error, 'Failed to assemble Soroban settlement invocation');
+>>>>>>> Stashed changes
       return {
         success: false,
-        error: normalizeSorobanError(error, 'Failed to assemble Soroban settlement invocation'),
+        error: normalizedError.message,
+        errorCode: normalizedError.code,
       };
     }
 
@@ -429,15 +512,21 @@ export class SorobanRpcSettlementClient implements SorobanSettlementClient {
       });
 
       if (!response.ok) {
+        const httpError = new SorobanNetworkError(
+          `Soroban RPC request failed: HTTP ${response.status}`,
+          { status: response.status, statusText: response.statusText }
+        );
         return {
           success: false,
-          error: `Soroban RPC request failed: HTTP ${response.status}`,
+          error: httpError.message,
+          errorCode: httpError.code,
         };
       }
 
       const payload = await response.json() as Record<string, unknown>;
       const simulationError = this.getSimulationError(payload);
       if (simulationError) {
+<<<<<<< Updated upstream
         try {
           normalizeSorobanRpcError(simulationError);
         } catch (normalizedError) {
@@ -447,22 +536,31 @@ export class SorobanRpcSettlementClient implements SorobanSettlementClient {
             error: `Simulation failed: ${errorMessage}`,
           };
         }
+=======
+        const normalizedError = normalizeSorobanError(simulationError);
+>>>>>>> Stashed changes
         return {
           success: false,
-          error: `Simulation failed: ${normalizeSorobanError(simulationError)}`,
+          error: `Simulation failed: ${normalizedError.message}`,
+          errorCode: normalizedError.code,
         };
       }
 
       const txHash = this.getTransactionHash(payload);
       if (!txHash) {
+        const validationError = new SorobanValidationError(
+          'Simulation failed: Missing transaction hash in Soroban RPC response'
+        );
         return {
           success: false,
-          error: 'Simulation failed: Missing transaction hash in Soroban RPC response',
+          error: validationError.message,
+          errorCode: validationError.code,
         };
       }
 
       return { success: true, txHash };
     } catch (error) {
+<<<<<<< Updated upstream
       try {
         normalizeSorobanRpcError(error);
       } catch (normalizedError) {
@@ -472,9 +570,13 @@ export class SorobanRpcSettlementClient implements SorobanSettlementClient {
           error: `Soroban RPC request failed: ${errorMessage}`,
         };
       }
+=======
+      const normalizedError = normalizeSorobanError(error, 'Request failed');
+>>>>>>> Stashed changes
       return {
         success: false,
-        error: `Soroban RPC request failed: ${normalizeSorobanError(error, 'Request failed')}`,
+        error: `Soroban RPC request failed: ${normalizedError.message}`,
+        errorCode: normalizedError.code,
       };
     }
   }
