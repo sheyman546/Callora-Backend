@@ -102,12 +102,18 @@ export const config = {
   stellar: {
     sorobanRpcUrl: env.SOROBAN_RPC_URL,
     horizonUrl: env.HORIZON_URL,
-  },
-  stellar: {
-    ...activeConfig,
+    network: 'testnet' as const,
     networks: {
-      testnet: testnetConfig,
-      mainnet: mainnetConfig,
+      testnet: {
+        sorobanRpcUrl: env.SOROBAN_RPC_URL || 'https://soroban-testnet.stellar.org',
+        networkPassphrase: 'Test SDF Network ; September 2015',
+        settlementContractId: process.env.STELLAR_TESTNET_SETTLEMENT_CONTRACT_ID,
+      },
+      mainnet: {
+        sorobanRpcUrl: env.SOROBAN_RPC_URL || 'https://soroban.stellar.org',
+        networkPassphrase: 'Public Global Stellar Network ; September 2015',
+        settlementContractId: process.env.STELLAR_MAINNET_SETTLEMENT_CONTRACT_ID,
+      },
     },
   },
 };
