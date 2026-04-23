@@ -3,7 +3,15 @@ import {
   buildSorobanSettlementInvocation,
   createSorobanRpcSettlementClient,
   normalizeSorobanError,
+  normalizeSorobanRpcError,
 } from './sorobanSettlement.js';
+import {
+  SorobanError,
+  SorobanNetworkError,
+  SorobanValidationError,
+  SorobanInsufficientFundsError,
+  SorobanRateLimitError,
+} from '../errors/index.js';
 
 describe('buildSorobanSettlementInvocation', () => {
   test('assembles the distribute invocation with a stroops amount', () => {
@@ -169,5 +177,210 @@ describe('SorobanRpcSettlementClient', () => {
     assert.equal(result.success, true);
     assert.equal(result.txHash, '0xretried');
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('normalizeSorobanRpcError', () => {
+  test('normalizes network errors to SorobanNetworkError', () => {
+    const networkErrors = [
+      new Error('ECONNREFUSED'),
+      new Error('socket hang up'),
+      new Error('connection refused'),
+      new Error('network unreachable'),
+      new Error('timeout'),
+      new Error('fetch failed'),
+      { message: 'connection timeout' },
+    ];
+
+    networkErrors.forEach(error => {
+      assert.throws(
+        () => normalizeSorobanRpcError(error),
+        (err) => {
+          return err instanceof SorobanNetworkError && 
+                 err.code === 'SOROBAN_NETWORK_UNAVAILABLE' &&
+                 err.message.includes('Soroban network error:');
+        }
+      );
+    });
+  });
+
+  test('normalizes rate limit errors to SorobanRateLimitError', () => {
+    const rateLimitErrors = [
+      { message: 'rate limit exceeded' },
+      { message: 'too many requests' },
+      { message: 'quota exceeded' },
+      { message: 'throttled' },
+      { message: 'HTTP 429' },
+    ];
+
+    rateLimitErrors.forEach(error => {
+      assert.throws(
+        () => normalizeSorobanRpcError(error),
+        (err) => {
+          return err instanceof SorobanRateLimitError && 
+                 err.code === 'SOROBAN_RATE_LIMIT_EXCEEDED' &&
+                 err.message.includes('Soroban rate limit exceeded:');
+        }
+      );
+    });
+  });
+
+  test('normalizes validation errors to SorobanValidationError', () => {
+    const validationErrors = [
+      { message: 'txMALFORMED' },
+      { message: 'txSOROBAN_INVALID' },
+      { message: 'invalid transaction' },
+      { message: 'malformed transaction' },
+      { message: 'BAD_AUTH' },
+      { message: 'EXTEND_FOOTPRINT_TTL_MALFORMED' },
+    ];
+
+    validationErrors.forEach(error => {
+      assert.throws(
+        () => normalizeSorobanRpcError(error),
+        (err) => {
+          return err instanceof SorobanValidationError && 
+                 err.code === 'SOROBAN_VALIDATION_FAILED' &&
+                 err.message.includes('Soroban validation error:');
+        }
+      );
+    });
+  });
+
+  test('normalizes insufficient funds errors to SorobanInsufficientFundsError', () => {
+    const insufficientFundsErrors = [
+      { message: 'insufficient balance' },
+      { message: 'balance too low' },
+      { message: 'underfunded' },
+      { message: 'INSUFFICIENT_FEE' },
+      { message: 'not enough lumens' },
+    ];
+
+    insufficientFundsErrors.forEach(error => {
+      assert.throws(
+        () => normalizeSorobanRpcError(error),
+        (err) => {
+          return err instanceof SorobanInsufficientFundsError && 
+                 err.code === 'SOROBAN_INSUFFICIENT_BALANCE' &&
+                 err.message.includes('Insufficient funds for Soroban operation:');
+        }
+      );
+    });
+  });
+
+  test('normalizes resource limit errors to SorobanError', () => {
+    const resourceLimitErrors = [
+      { message: 'LIMIT_EXCEEDED' },
+      { message: 'RESOURCE_LIMIT_EXCEEDED' },
+      { message: 'budget exceeded' },
+      { message: 'instruction limit exceeded' },
+      { message: 'INVOKE_HOST_FUNCTION_RESOURCE_LIMIT_EXCEEDED' },
+    ];
+
+    resourceLimitErrors.forEach(error => {
+      assert.throws(
+        () => normalizeSorobanRpcError(error),
+        (err) => {
+          return err instanceof SorobanError && 
+                 err.code === 'SOROBAN_RESOURCE_LIMIT_EXCEEDED' &&
+                 err.message.includes('Soroban resource limit exceeded:');
+        }
+      );
+    });
+  });
+
+  test('normalizes host errors to SorobanError', () => {
+    const hostErrors = [
+      { message: 'HostError(Budget, LimitExceeded)' },
+      { message: 'host trap: balance too low' },
+      { message: 'HOST_ERROR' },
+      { message: 'environment error' },
+      { message: 'WASM error' },
+    ];
+
+    hostErrors.forEach(error => {
+      assert.throws(
+        () => normalizeSorobanRpcError(error),
+        (err) => {
+          return err instanceof SorobanError && 
+                 err.code === 'SOROBAN_HOST_ERROR' &&
+                 err.message.includes('Soroban host environment error:');
+        }
+      );
+    });
+  });
+
+  test('normalizes contract execution errors to SorobanError', () => {
+    const contractExecutionErrors = [
+      { message: 'INVOKE_HOST_FUNCTION_TRAPPED' },
+      { message: 'contract panicked' },
+      { message: 'panic: assertion failed' },
+      { message: 'trap: host trap' },
+      { message: 'CONTRACT_ERROR' },
+    ];
+
+    contractExecutionErrors.forEach(error => {
+      assert.throws(
+        () => normalizeSorobanRpcError(error),
+        (err) => {
+          return err instanceof SorobanError && 
+                 err.code === 'SOROBAN_CONTRACT_EXECUTION_FAILED' &&
+                 err.message.includes('Soroban contract execution error:');
+        }
+      );
+    });
+  });
+
+  test('normalizes unknown errors to generic SorobanError', () => {
+    const unknownErrors = [
+      { message: 'some unknown error' },
+      { error: { details: 'unrecognized error format' } },
+      'string error',
+      null,
+      undefined,
+    ];
+
+    unknownErrors.forEach(error => {
+      assert.throws(
+        () => normalizeSorobanRpcError(error),
+        (err) => {
+          return err instanceof SorobanError && 
+                 err.code === 'SOROBAN_RPC_ERROR' &&
+                 err.message.includes('Soroban RPC error:');
+        }
+      );
+    });
+  });
+
+  test('handles nested error structures', () => {
+    const nestedError = {
+      error: {
+        details: [
+          { 
+            message: 'HostError(Budget, LimitExceeded): instruction limit exceeded' 
+          }
+        ]
+      }
+    };
+
+    assert.throws(
+      () => normalizeSorobanRpcError(nestedError),
+      (err) => {
+        return err instanceof SorobanError && 
+               err.code === 'SOROBAN_RESOURCE_LIMIT_EXCEEDED';
+      }
+    );
+  });
+
+  test('preserves original error message in normalized error', () => {
+    const originalError = { message: '  txMALFORMED: invalid signature  ' };
+    
+    assert.throws(
+      () => normalizeSorobanRpcError(originalError),
+      (err) => {
+        return err instanceof SorobanValidationError && 
+               err.message.includes('txMALFORMED: invalid signature');
+      }
+    );
   });
 });

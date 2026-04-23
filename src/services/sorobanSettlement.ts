@@ -1,4 +1,13 @@
-import { config, type StellarNetwork } from '../config/index.js';
+import { config } from '../config/index.js';
+
+export type StellarNetwork = 'testnet' | 'mainnet';
+import {
+  SorobanError,
+  SorobanNetworkError,
+  SorobanValidationError,
+  SorobanInsufficientFundsError,
+  SorobanRateLimitError,
+} from '../errors/index.js';
 
 export interface PayoutResult {
   success: boolean;
@@ -151,6 +160,195 @@ export function normalizeSorobanError(
   return message.replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * Maps Soroban RPC errors to stable API error codes and throws appropriate error classes.
+ * This function normalizes various Stellar/Soroban error patterns into consistent API errors.
+ */
+export function normalizeSorobanRpcError(error: unknown): never {
+  const message = extractErrorMessage(error) || 'Unknown Soroban RPC error';
+  const normalizedMessage = message.replace(/\s+/g, ' ').trim();
+
+  // Network and connectivity errors
+  if (isNetworkError(error, normalizedMessage)) {
+    throw new SorobanNetworkError(
+      `Soroban network error: ${normalizedMessage}`,
+      'SOROBAN_NETWORK_UNAVAILABLE'
+    );
+  }
+
+  // Rate limiting errors
+  if (isRateLimitError(error, normalizedMessage)) {
+    throw new SorobanRateLimitError(
+      `Soroban rate limit exceeded: ${normalizedMessage}`,
+      'SOROBAN_RATE_LIMIT_EXCEEDED'
+    );
+  }
+
+  // Validation and malformed transaction errors
+  if (isValidationError(error, normalizedMessage)) {
+    throw new SorobanValidationError(
+      `Soroban validation error: ${normalizedMessage}`,
+      'SOROBAN_VALIDATION_FAILED'
+    );
+  }
+
+  // Insufficient funds/balance errors
+  if (isInsufficientFundsError(error, normalizedMessage)) {
+    throw new SorobanInsufficientFundsError(
+      `Insufficient funds for Soroban operation: ${normalizedMessage}`,
+      'SOROBAN_INSUFFICIENT_BALANCE'
+    );
+  }
+
+  // Resource limit exceeded errors
+  if (isResourceLimitError(error, normalizedMessage)) {
+    throw new SorobanError(
+      `Soroban resource limit exceeded: ${normalizedMessage}`,
+      'SOROBAN_RESOURCE_LIMIT_EXCEEDED'
+    );
+  }
+
+  // Host environment errors
+  if (isHostError(error, normalizedMessage)) {
+    throw new SorobanError(
+      `Soroban host environment error: ${normalizedMessage}`,
+      'SOROBAN_HOST_ERROR'
+    );
+  }
+
+  // Contract execution errors
+  if (isContractExecutionError(error, normalizedMessage)) {
+    throw new SorobanError(
+      `Soroban contract execution error: ${normalizedMessage}`,
+      'SOROBAN_CONTRACT_EXECUTION_FAILED'
+    );
+  }
+
+  // Default to generic Soroban error
+  throw new SorobanError(
+    `Soroban RPC error: ${normalizedMessage}`,
+    'SOROBAN_RPC_ERROR'
+  );
+}
+
+// Helper functions to identify specific error patterns
+
+function isNetworkError(error: unknown, message: string): boolean {
+  const networkPatterns = [
+    'ECONNREFUSED',
+    'ENOTFOUND',
+    'ETIMEDOUT',
+    'socket hang up',
+    'connection refused',
+    'network unreachable',
+    'timeout',
+    'connection timeout',
+    'network error',
+    'fetch failed',
+  ];
+
+  return networkPatterns.some(pattern => 
+    message.toLowerCase().includes(pattern.toLowerCase()) ||
+    (error instanceof Error && error.message.toLowerCase().includes(pattern.toLowerCase()))
+  );
+}
+
+function isRateLimitError(error: unknown, message: string): boolean {
+  const rateLimitPatterns = [
+    'rate limit',
+    'too many requests',
+    'rate limited',
+    'quota exceeded',
+    'throttled',
+    '429',
+  ];
+
+  return rateLimitPatterns.some(pattern => 
+    message.toLowerCase().includes(pattern.toLowerCase())
+  );
+}
+
+function isValidationError(error: unknown, message: string): boolean {
+  const validationPatterns = [
+    'txMALFORMED',
+    'txSOROBAN_INVALID',
+    'INVALID_ACTION',
+    'invalid transaction',
+    'malformed transaction',
+    'invalid signature',
+    'BAD_AUTH',
+    'EXTEND_FOOTPRINT_TTL_MALFORMED',
+    'RESTORE_FOOTPRINT_MALFORMED',
+  ];
+
+  return validationPatterns.some(pattern => 
+    message.toLowerCase().includes(pattern.toLowerCase())
+  );
+}
+
+function isInsufficientFundsError(error: unknown, message: string): boolean {
+  const insufficientFundsPatterns = [
+    'insufficient balance',
+    'balance too low',
+    'underfunded',
+    'INSUFFICIENT_FEE',
+    'INSUFFICIENT_BALANCE',
+    'no funds',
+    'not enough lumens',
+  ];
+
+  return insufficientFundsPatterns.some(pattern => 
+    message.toLowerCase().includes(pattern.toLowerCase())
+  );
+}
+
+function isResourceLimitError(error: unknown, message: string): boolean {
+  const resourceLimitPatterns = [
+    'LIMIT_EXCEEDED',
+    'RESOURCE_LIMIT_EXCEEDED',
+    'budget exceeded',
+    'instruction limit exceeded',
+    'memory limit exceeded',
+    'CPU limit exceeded',
+    'INVOKE_HOST_FUNCTION_RESOURCE_LIMIT_EXCEEDED',
+  ];
+
+  return resourceLimitPatterns.some(pattern => 
+    message.toLowerCase().includes(pattern.toLowerCase())
+  );
+}
+
+function isHostError(error: unknown, message: string): boolean {
+  const hostErrorPatterns = [
+    'HostError',
+    'host trap',
+    'HOST_ERROR',
+    'environment error',
+    'vm error',
+    'WASM error',
+  ];
+
+  return hostErrorPatterns.some(pattern => 
+    message.toLowerCase().includes(pattern.toLowerCase())
+  );
+}
+
+function isContractExecutionError(error: unknown, message: string): boolean {
+  const contractExecutionPatterns = [
+    'INVOKE_HOST_FUNCTION_TRAPPED',
+    'contract panicked',
+    'panic',
+    'trap',
+    'CONTRACT_ERROR',
+    'execution failed',
+    'contract error',
+  ];
+
+  return contractExecutionPatterns.some(pattern => 
+    message.toLowerCase().includes(pattern.toLowerCase())
+  );
+}
+
 export function buildSorobanSettlementInvocation(
   contractId: string,
   developerAddress: string,
@@ -185,6 +383,15 @@ export class SorobanRpcSettlementClient implements SorobanSettlementClient {
         amountUsdc,
       );
     } catch (error) {
+      try {
+        normalizeSorobanRpcError(error);
+      } catch (normalizedError) {
+        const errorMessage = normalizedError instanceof Error ? normalizedError.message : String(normalizedError);
+        return {
+          success: false,
+          error: errorMessage,
+        };
+      }
       return {
         success: false,
         error: normalizeSorobanError(error, 'Failed to assemble Soroban settlement invocation'),
@@ -231,6 +438,15 @@ export class SorobanRpcSettlementClient implements SorobanSettlementClient {
       const payload = await response.json() as Record<string, unknown>;
       const simulationError = this.getSimulationError(payload);
       if (simulationError) {
+        try {
+          normalizeSorobanRpcError(simulationError);
+        } catch (normalizedError) {
+          const errorMessage = normalizedError instanceof Error ? normalizedError.message : String(normalizedError);
+          return {
+            success: false,
+            error: `Simulation failed: ${errorMessage}`,
+          };
+        }
         return {
           success: false,
           error: `Simulation failed: ${normalizeSorobanError(simulationError)}`,
@@ -247,6 +463,15 @@ export class SorobanRpcSettlementClient implements SorobanSettlementClient {
 
       return { success: true, txHash };
     } catch (error) {
+      try {
+        normalizeSorobanRpcError(error);
+      } catch (normalizedError) {
+        const errorMessage = normalizedError instanceof Error ? normalizedError.message : String(normalizedError);
+        return {
+          success: false,
+          error: `Soroban RPC request failed: ${errorMessage}`,
+        };
+      }
       return {
         success: false,
         error: `Soroban RPC request failed: ${normalizeSorobanError(error, 'Request failed')}`,
