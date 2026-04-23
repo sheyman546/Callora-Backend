@@ -43,41 +43,6 @@ export class NotFoundError extends AppError {
   }
 }
 
-export class SorobanError extends AppError {
-  constructor(message: string, code?: string) {
-    super(message, 502, code ?? 'SOROBAN_ERROR');
-    this.name = 'SorobanError';
-  }
-}
-
-export class SorobanNetworkError extends AppError {
-  constructor(message: string, code?: string) {
-    super(message, 503, code ?? 'SOROBAN_NETWORK_ERROR');
-    this.name = 'SorobanNetworkError';
-  }
-}
-
-export class SorobanValidationError extends AppError {
-  constructor(message: string, code?: string) {
-    super(message, 400, code ?? 'SOROBAN_VALIDATION_ERROR');
-    this.name = 'SorobanValidationError';
-  }
-}
-
-export class SorobanInsufficientFundsError extends AppError {
-  constructor(message: string, code?: string) {
-    super(message, 402, code ?? 'SOROBAN_INSUFFICIENT_FUNDS');
-    this.name = 'SorobanInsufficientFundsError';
-  }
-}
-
-export class SorobanRateLimitError extends AppError {
-  constructor(message: string, code?: string) {
-    super(message, 429, code ?? 'SOROBAN_RATE_LIMIT');
-    this.name = 'SorobanRateLimitError';
-  }
-}
-
 export function isAppError(err: unknown): err is AppError {
   return err instanceof AppError;
 }
